@@ -7,6 +7,7 @@ test:
 	go test -race -cover ./...
 
 test-integration:
+	@test -n "$(TEST_DATABASE_URL)" || (echo "TEST_DATABASE_URL not set" && exit 1)
 	go test -race -count=1 -tags integration ./internal/repository/postgres/...
 
 lint:
