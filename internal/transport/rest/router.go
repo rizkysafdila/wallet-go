@@ -6,6 +6,8 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 type Deps struct {
@@ -15,6 +17,7 @@ type Deps struct {
 	IdemCache ResponseCache
 	Logger    *slog.Logger
 	Ready     func(ctx context.Context) error
+	Registry  *prometheus.Registry // nil disables metrics
 }
 
 func NewRouter(deps Deps) http.Handler {
@@ -25,6 +28,11 @@ func NewRouter(deps Deps) http.Handler {
 	r.Use(RequestID)
 	r.Use(Logger(deps.Logger))
 	r.Use(Recover)
+
+	if deps.Registry != nil {
+		r.Use(Metrics(deps.Registry))
+		r.Handle("/metrics", promhttp.HandlerFor(deps.Registry, promhttp.HandlerOpts{}))
+	}
 
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
