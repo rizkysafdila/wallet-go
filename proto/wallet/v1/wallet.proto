@@ -1,0 +1,32 @@
+syntax = "proto3";
+
+package wallet.v1;
+
+option go_package = "github.com/rizkysafdila/wallet-go/gen/wallet/v1;walletv1";
+
+// WalletService is the internal (trusted, no auth) API for other services.
+service WalletService {
+  rpc GetBalance(GetBalanceRequest) returns (GetBalanceResponse);
+  rpc Transfer(TransferRequest) returns (TransferResponse);
+}
+
+message GetBalanceRequest {
+  string account_id = 1;
+}
+
+message GetBalanceResponse {
+  int64 balance = 1;
+  string currency = 2;
+}
+
+message TransferRequest {
+  string idempotency_key = 1;
+  string from_account_id = 2;
+  string to_account_id = 3;
+  int64 amount = 4;
+}
+
+message TransferResponse {
+  string transaction_id = 1;
+  string status = 2;
+}
