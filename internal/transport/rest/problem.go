@@ -37,7 +37,7 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		writeProblem(w, http.StatusConflict, "conflict", err.Error())
 	case errors.Is(err, domain.ErrInsufficientBalance):
 		writeProblem(w, http.StatusUnprocessableEntity, "insufficient balance", err.Error())
-	case errors.Is(err, domain.ErrInvalidAmount), errors.Is(err, domain.ErrSameAccount), errors.Is(err, domain.ErrInvalidCursor), errors.Is(err, domain.ErrMissingIdempotencyKey):
+	case errors.Is(err, domain.ErrInvalidAmount), errors.Is(err, domain.ErrSameAccount), errors.Is(err, domain.ErrInvalidCursor), errors.Is(err, domain.ErrMissingIdempotencyKey), errors.Is(err, domain.ErrInvalidEmail), errors.Is(err, domain.ErrWeakPassword):
 		writeProblem(w, http.StatusBadRequest, "bad request", err.Error())
 	default:
 		slog.ErrorContext(r.Context(), "request failed",

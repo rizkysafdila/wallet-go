@@ -24,6 +24,8 @@ func TestWriteError_Mapping(t *testing.T) {
 		{domain.ErrSameAccount, 400},
 		{domain.ErrInvalidCursor, 400},
 		{domain.ErrMissingIdempotencyKey, 400},
+		{domain.ErrInvalidEmail, 400},
+		{domain.ErrWeakPassword, 400},
 		{errors.New("boom"), 500},
 	}
 	for _, tc := range cases {

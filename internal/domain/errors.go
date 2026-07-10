@@ -12,4 +12,6 @@ var (
 	ErrIdempotencyConflict   = errors.New("idempotency key reused with different parameters")
 	ErrInvalidCursor         = errors.New("invalid pagination cursor")
 	ErrMissingIdempotencyKey = errors.New("idempotency key is required")
+	ErrInvalidEmail          = errors.New("invalid email address")
+	ErrWeakPassword          = errors.New("password must be at least 8 characters")
 )

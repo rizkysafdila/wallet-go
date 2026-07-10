@@ -2,6 +2,7 @@ package rest
 
 import (
 	"context"
+	"errors"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -51,6 +52,35 @@ func TestRegister_DuplicateEmail(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.Register(w, r)
 	assert.Equal(t, 409, w.Code)
+}
+
+func TestRegister_ValidationError(t *testing.T) {
+	auth := &AuthServiceMock{
+		RegisterFunc: func(ctx context.Context, email, password string) (domain.User, error) {
+			return domain.User{}, domain.ErrWeakPassword
+		},
+	}
+	h := NewAuthHandler(auth)
+	r := httptest.NewRequest("POST", "/api/v1/auth/register",
+		strings.NewReader(`{"email":"a@b.co","password":"short"}`))
+	w := httptest.NewRecorder()
+	h.Register(w, r)
+	assert.Equal(t, 400, w.Code)
+}
+
+func TestRegister_InternalErrorHidesDetail(t *testing.T) {
+	auth := &AuthServiceMock{
+		RegisterFunc: func(ctx context.Context, email, password string) (domain.User, error) {
+			return domain.User{}, errors.New("db down")
+		},
+	}
+	h := NewAuthHandler(auth)
+	r := httptest.NewRequest("POST", "/api/v1/auth/register",
+		strings.NewReader(`{"email":"a@b.co","password":"secretpw1"}`))
+	w := httptest.NewRecorder()
+	h.Register(w, r)
+	assert.Equal(t, 500, w.Code)
+	assert.NotContains(t, w.Body.String(), "db down")
 }
 
 func TestLogin_ReturnsToken(t *testing.T) {

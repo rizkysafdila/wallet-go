@@ -48,10 +48,10 @@ func NewAuthService(users domain.UserRepo, secret []byte, ttl time.Duration) *Au
 
 func (s *AuthService) Register(ctx context.Context, email, password string) (domain.User, error) {
 	if _, err := mail.ParseAddress(email); err != nil {
-		return domain.User{}, fmt.Errorf("invalid email: %w", err)
+		return domain.User{}, domain.ErrInvalidEmail
 	}
 	if len(password) < minPasswordLen {
-		return domain.User{}, fmt.Errorf("password must be at least %d characters", minPasswordLen)
+		return domain.User{}, domain.ErrWeakPassword
 	}
 	hash, err := argon2id.CreateHash(password, argon2id.DefaultParams)
 	if err != nil {

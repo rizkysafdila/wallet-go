@@ -2,10 +2,7 @@ package rest
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
-
-	"github.com/rizkysafdila/wallet-go/internal/domain"
 )
 
 type AuthHandler struct {
@@ -46,12 +43,7 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	}
 	u, err := h.auth.Register(r.Context(), req.Email, req.Password)
 	if err != nil {
-		if errors.Is(err, domain.ErrEmailTaken) {
-			writeError(w, r, err)
-			return
-		}
-		// Validation errors from the service are client errors.
-		writeProblem(w, http.StatusBadRequest, "bad request", err.Error())
+		writeError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, userResponse{ID: u.ID.String(), Email: u.Email})

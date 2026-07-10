@@ -41,10 +41,10 @@ func TestRegister_Validation(t *testing.T) {
 	auth := newAuth(users)
 
 	_, err := auth.Register(context.Background(), "not-an-email", "secretpw1")
-	assert.Error(t, err)
+	assert.ErrorIs(t, err, domain.ErrInvalidEmail)
 
 	_, err = auth.Register(context.Background(), "a@b.co", "short")
-	assert.Error(t, err)
+	assert.ErrorIs(t, err, domain.ErrWeakPassword)
 
 	assert.Empty(t, users.CreateUserWithAccountCalls(), "repo must not be hit on invalid input")
 }
