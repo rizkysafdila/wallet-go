@@ -163,7 +163,9 @@ func IdempotencyReplay(c ResponseCache) func(http.Handler) http.Handler {
 			}
 			key := userID.String() + ":" + r.Header.Get("Idempotency-Key")
 
-			if cached, hit, err := c.Get(r.Context(), key); err == nil && hit {
+			if cached, hit, err := c.Get(r.Context(), key); err != nil {
+				slog.WarnContext(r.Context(), "idempotency cache get failed", "error", err)
+			} else if hit {
 				w.Header().Set("Content-Type", "application/json")
 				w.Header().Set("X-Idempotent-Replay", "true")
 				w.WriteHeader(cached.Status)

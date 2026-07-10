@@ -23,6 +23,7 @@ func TestWriteError_Mapping(t *testing.T) {
 		{domain.ErrInvalidAmount, 400},
 		{domain.ErrSameAccount, 400},
 		{domain.ErrInvalidCursor, 400},
+		{domain.ErrMissingIdempotencyKey, 400},
 		{errors.New("boom"), 500},
 	}
 	for _, tc := range cases {
