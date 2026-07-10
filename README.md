@@ -9,9 +9,14 @@ metrics, graceful shutdown, unit + integration tests.
 
 ```
 docker compose up -d          # postgres + redis
-copy .env.example .env        # then edit JWT_SECRET
+export DATABASE_URL='postgres://wallet:wallet@localhost:5432/wallet?sslmode=disable'
+export JWT_SECRET='change-me-to-a-random-string-32-bytes-min!!'
 go run ./cmd/server           # migrations auto-apply
 ```
+
+The server reads plain environment variables — nothing loads a `.env`
+file automatically. `.env.example` documents every variable and its
+default; only `DATABASE_URL` and `JWT_SECRET` are required.
 
 ## Local development without Docker
 
