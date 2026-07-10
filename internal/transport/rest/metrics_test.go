@@ -2,12 +2,16 @@ package rest
 
 import (
 	"context"
+	"io"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -33,4 +37,35 @@ func TestMetrics_RecordsAndExposes(t *testing.T) {
 	body := w.Body.String()
 	assert.True(t, strings.Contains(body, "http_request_duration_seconds"),
 		"histogram must be exposed, got:\n%s", body)
+}
+
+func TestMetrics_RecordsPanickingRequests(t *testing.T) {
+	// Recover logs panics via the package-level slog default (not
+	// Deps.Logger), so swap in a discard handler for the duration of this
+	// test to keep the expected panic-recovery log out of test output.
+	prevLogger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	t.Cleanup(func() { slog.SetDefault(prevLogger) })
+
+	reg := prometheus.NewRegistry()
+
+	r := chi.NewRouter()
+	// Mirror the real router's r.Use order: Recover before Metrics, so a
+	// handler panic unwinds through Metrics before Recover writes the 500.
+	r.Use(Recover)
+	r.Use(Metrics(reg))
+	r.Get("/boom", func(http.ResponseWriter, *http.Request) {
+		panic("kaboom")
+	})
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/boom", nil))
+	require.Equal(t, http.StatusInternalServerError, w.Code)
+
+	scrape := httptest.NewRecorder()
+	promhttp.HandlerFor(reg, promhttp.HandlerOpts{}).ServeHTTP(scrape, httptest.NewRequest("GET", "/metrics", nil))
+	body := scrape.Body.String()
+	assert.True(t,
+		strings.Contains(body, `route="/boom"`) && strings.Contains(body, `status="500"`),
+		"panicking request must be recorded with numeric status 500, got:\n%s", body)
 }

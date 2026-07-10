@@ -2,6 +2,7 @@ package rest
 
 import (
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -22,15 +23,26 @@ func Metrics(reg prometheus.Registerer) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
-			rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
-			next.ServeHTTP(rec, r)
+			rec := &statusRecorder{ResponseWriter: w, status: 0}
+			defer func() {
+				// A panic unwinds through here before Recover writes its
+				// 500 response, so a status of 0 means nothing was
+				// written yet: record it as the 500 Recover is about to
+				// send. Defers still run during panic unwind, so this
+				// observation happens whether or not the handler panicked.
+				status := rec.status
+				if status == 0 {
+					status = http.StatusInternalServerError
+				}
 
-			route := chi.RouteContext(r.Context()).RoutePattern()
-			if route == "" {
-				route = "unmatched"
-			}
-			histogram.WithLabelValues(r.Method, route, http.StatusText(rec.status)).
-				Observe(time.Since(start).Seconds())
+				route := chi.RouteContext(r.Context()).RoutePattern()
+				if route == "" {
+					route = "unmatched"
+				}
+				histogram.WithLabelValues(r.Method, route, strconv.Itoa(status)).
+					Observe(time.Since(start).Seconds())
+			}()
+			next.ServeHTTP(rec, r)
 		})
 	}
 }
