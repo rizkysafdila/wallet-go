@@ -46,8 +46,12 @@ func NewRouter(deps Deps) http.Handler {
 	})
 
 	r.Route("/api/v1", func(r chi.Router) {
-		r.Post("/auth/register", authH.Register)
-		r.Post("/auth/login", authH.Login)
+		r.Group(func(r chi.Router) {
+			r.Use(RateLimit(deps.Limiter))
+
+			r.Post("/auth/register", authH.Register)
+			r.Post("/auth/login", authH.Login)
+		})
 
 		r.Group(func(r chi.Router) {
 			r.Use(Auth(deps.Auth.VerifyToken))

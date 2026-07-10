@@ -18,6 +18,20 @@ type allowAll struct{}
 
 func (allowAll) Allow(ctx context.Context, key string) (bool, error) { return true, nil }
 
+// capturingLimiter records the key it was called with while always allowing
+// the request, so tests can assert which bucket a route lands in.
+type capturingLimiter struct {
+	allow   bool
+	calls   int
+	lastKey string
+}
+
+func (c *capturingLimiter) Allow(ctx context.Context, key string) (bool, error) {
+	c.calls++
+	c.lastKey = key
+	return c.allow, nil
+}
+
 type noopCache struct{}
 
 func (noopCache) Get(ctx context.Context, key string) (CachedResponse, bool, error) {
@@ -83,6 +97,49 @@ func TestRouter_FullDepositFlow(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	assert.Equal(t, 201, w.Code)
+}
+
+func TestRouter_PublicAuthRoutesAreIPRateLimited(t *testing.T) {
+	limiter := &capturingLimiter{allow: true}
+	h := NewRouter(Deps{
+		Auth: &AuthServiceMock{
+			LoginFunc: func(ctx context.Context, email, password string) (string, error) {
+				return "", domain.ErrInvalidCredentials
+			},
+		},
+		Wallet:    &WalletServiceMock{},
+		Limiter:   limiter,
+		IdemCache: noopCache{},
+		Logger:    slog.Default(),
+		Ready:     func(ctx context.Context) error { return nil },
+	})
+
+	r := httptest.NewRequest("POST", "/api/v1/auth/login", strings.NewReader(`{"email":"a@b.co","password":"x"}`))
+	r.RemoteAddr = "1.2.3.4:5678"
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+
+	assert.Equal(t, 1, limiter.calls, "RateLimit must run on the public auth route")
+	assert.Equal(t, "ip:1.2.3.4", limiter.lastKey)
+}
+
+func TestRouter_PublicAuthRoutesRejectedWhenRateLimited(t *testing.T) {
+	limiter := &capturingLimiter{allow: false}
+	h := NewRouter(Deps{
+		Auth:      &AuthServiceMock{},
+		Wallet:    &WalletServiceMock{},
+		Limiter:   limiter,
+		IdemCache: noopCache{},
+		Logger:    slog.Default(),
+		Ready:     func(ctx context.Context) error { return nil },
+	})
+
+	r := httptest.NewRequest("POST", "/api/v1/auth/login", strings.NewReader(`{"email":"a@b.co","password":"x"}`))
+	r.RemoteAddr = "1.2.3.4:5678"
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+
+	assert.Equal(t, 429, w.Code)
 }
 
 func TestRouter_Healthz(t *testing.T) {

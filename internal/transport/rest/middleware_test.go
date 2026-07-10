@@ -92,20 +92,67 @@ func TestRequireIdempotencyKey(t *testing.T) {
 	assert.Equal(t, 200, w.Code)
 }
 
-type fakeLimiter struct{ allow bool }
+type fakeLimiter struct {
+	allow       bool
+	capturedKey string
+}
 
-func (f fakeLimiter) Allow(ctx context.Context, key string) (bool, error) { return f.allow, nil }
+func (f *fakeLimiter) Allow(ctx context.Context, key string) (bool, error) {
+	f.capturedKey = key
+	return f.allow, nil
+}
 
 func TestRateLimit(t *testing.T) {
-	h := RateLimit(fakeLimiter{allow: false})(okHandler(t, nil))
+	h := RateLimit(&fakeLimiter{allow: false})(okHandler(t, nil))
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
 	assert.Equal(t, 429, w.Code)
 
-	h = RateLimit(fakeLimiter{allow: true})(okHandler(t, nil))
+	h = RateLimit(&fakeLimiter{allow: true})(okHandler(t, nil))
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
 	assert.Equal(t, 200, w.Code)
+}
+
+func TestRateLimit_AnonymousKeyUsesHostOnly(t *testing.T) {
+	limiter := &fakeLimiter{allow: true}
+	h := RateLimit(limiter)(okHandler(t, nil))
+
+	r := httptest.NewRequest("POST", "/api/v1/auth/login", nil)
+	r.RemoteAddr = "1.2.3.4:5678"
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+
+	assert.Equal(t, 200, w.Code)
+	assert.Equal(t, "ip:1.2.3.4", limiter.capturedKey)
+}
+
+func TestRateLimit_AnonymousKeyFallsBackToRawRemoteAddrWithoutPort(t *testing.T) {
+	limiter := &fakeLimiter{allow: true}
+	h := RateLimit(limiter)(okHandler(t, nil))
+
+	r := httptest.NewRequest("POST", "/api/v1/auth/login", nil)
+	r.RemoteAddr = "not-a-host-port"
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+
+	assert.Equal(t, 200, w.Code)
+	assert.Equal(t, "ip:not-a-host-port", limiter.capturedKey)
+}
+
+func TestRateLimit_UserKeyDoesNotCollideWithIPKey(t *testing.T) {
+	limiter := &fakeLimiter{allow: true}
+	h := RateLimit(limiter)(okHandler(t, nil))
+
+	userID := uuid.New()
+	r := httptest.NewRequest("GET", "/", nil)
+	r.RemoteAddr = "1.2.3.4:5678"
+	r = r.WithContext(withUserID(r.Context(), userID))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+
+	assert.Equal(t, userID.String(), limiter.capturedKey)
+	assert.NotEqual(t, "ip:1.2.3.4", limiter.capturedKey)
 }
 
 type memCache struct{ m map[string]CachedResponse }
@@ -146,4 +193,40 @@ func TestIdempotencyReplay_CachesAndReplays(t *testing.T) {
 	assert.Equal(t, w1.Body.String(), w2.Body.String())
 	assert.Equal(t, "true", w2.Header().Get("X-Idempotent-Replay"))
 	assert.Equal(t, 1, calls, "handler must run once")
+}
+
+func TestIdempotencyReplay_ScopedByRoute(t *testing.T) {
+	cache := &memCache{m: map[string]CachedResponse{}}
+	calls := 0
+	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"id":"t1"}`))
+	})
+	h := IdempotencyReplay(cache)(inner)
+
+	userID := uuid.New()
+	mkReq := func(path string) *http.Request {
+		r := httptest.NewRequest("POST", path, nil)
+		r.Header.Set("Idempotency-Key", "same-key")
+		return r.WithContext(withUserID(r.Context(), userID))
+	}
+
+	w1 := httptest.NewRecorder()
+	h.ServeHTTP(w1, mkReq("/deposits"))
+	assert.Equal(t, 201, w1.Code)
+
+	// Same user, same Idempotency-Key, different path: must NOT replay.
+	w2 := httptest.NewRecorder()
+	h.ServeHTTP(w2, mkReq("/transfers"))
+	assert.Equal(t, 201, w2.Code)
+	assert.Empty(t, w2.Header().Get("X-Idempotent-Replay"))
+	assert.Equal(t, 2, calls, "handler must run for each distinct route")
+
+	// Verify the cache actually holds two distinct keys.
+	assert.Len(t, cache.m, 2)
+	_, hasDeposit := cache.m[userID.String()+":POST:/deposits:same-key"]
+	_, hasTransfer := cache.m[userID.String()+":POST:/transfers:same-key"]
+	assert.True(t, hasDeposit)
+	assert.True(t, hasTransfer)
 }

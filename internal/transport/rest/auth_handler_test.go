@@ -14,6 +14,20 @@ import (
 	"github.com/rizkysafdila/wallet-go/internal/domain"
 )
 
+func TestRegister_BodyOverLimitRejectedNotPanicked(t *testing.T) {
+	h := NewAuthHandler(&AuthServiceMock{})
+
+	// Build a JSON body whose value exceeds the 1 MiB decodeStrict cap.
+	huge := strings.Repeat("a", 2<<20)
+	body := `{"email":"a@b.co","password":"` + huge + `"}`
+
+	r := httptest.NewRequest("POST", "/api/v1/auth/register", strings.NewReader(body))
+	w := httptest.NewRecorder()
+
+	require.NotPanics(t, func() { h.Register(w, r) })
+	assert.Equal(t, 400, w.Code)
+}
+
 func TestRegister_Created(t *testing.T) {
 	auth := &AuthServiceMock{
 		RegisterFunc: func(ctx context.Context, email, password string) (domain.User, error) {

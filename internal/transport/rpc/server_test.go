@@ -2,6 +2,7 @@ package rpc
 
 import (
 	"context"
+	"errors"
 	"net"
 	"testing"
 
@@ -89,6 +90,24 @@ func TestTransfer_Success(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, txnID.String(), res.TransactionId)
+}
+
+func TestTransfer_UnknownErrorMapsToInternalWithoutLeakingDetail(t *testing.T) {
+	ledger := &LedgerMock{
+		ExecuteFunc: func(ctx context.Context, p domain.TransferParams) (domain.Transaction, error) {
+			return domain.Transaction{}, errors.New("boom")
+		},
+	}
+	client := dialServer(t, NewServer(&AccountsMock{}, ledger))
+
+	_, err := client.Transfer(context.Background(), &walletv1.TransferRequest{
+		IdempotencyKey: "k", FromAccountId: uuid.NewString(),
+		ToAccountId: uuid.NewString(), Amount: 1,
+	})
+	require.Error(t, err)
+	assert.Equal(t, codes.Internal, status.Code(err))
+	assert.Equal(t, "internal error", status.Convert(err).Message())
+	assert.NotContains(t, err.Error(), "boom")
 }
 
 func TestTransfer_DomainErrorsMapToCodes(t *testing.T) {

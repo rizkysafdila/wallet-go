@@ -13,10 +13,15 @@ func NewAuthHandler(auth AuthService) *AuthHandler {
 	return &AuthHandler{auth: auth}
 }
 
+// maxBodyBytes caps request body size so an unauthenticated caller can't
+// exhaust memory by streaming an arbitrarily large JSON payload.
+const maxBodyBytes = 1 << 20 // 1 MiB
+
 // decodeStrict rejects unknown fields — malformed client payloads fail
 // loudly instead of silently dropping data. Returns false after writing
 // the 400 response itself.
 func decodeStrict(w http.ResponseWriter, r *http.Request, v any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {

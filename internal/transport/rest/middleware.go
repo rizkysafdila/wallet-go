@@ -3,6 +3,7 @@ package rest
 import (
 	"context"
 	"log/slog"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -122,10 +123,21 @@ func RequireIdempotencyKey(next http.Handler) http.Handler {
 	})
 }
 
+// remoteHost strips the ephemeral port from r.RemoteAddr so every TCP
+// connection from the same client shares one rate-limit bucket. Falls back
+// to the raw RemoteAddr if it isn't a host:port pair.
+func remoteHost(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
 func RateLimit(l Limiter) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			key := r.RemoteAddr
+			key := "ip:" + remoteHost(r)
 			if id, ok := UserIDFromContext(r.Context()); ok {
 				key = id.String()
 			}
@@ -163,7 +175,9 @@ func (r *bufferingRecorder) Write(b []byte) (int, error) {
 }
 
 // IdempotencyReplay serves cached responses for repeated idempotency keys.
-// Scope the cache key by user so keys cannot collide across accounts.
+// Scope the cache key by user and route (method + path) so the same key
+// reused across different endpoints (e.g. /deposits vs /transfers) cannot
+// replay another operation's cached response.
 func IdempotencyReplay(c ResponseCache) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -172,7 +186,7 @@ func IdempotencyReplay(c ResponseCache) func(http.Handler) http.Handler {
 				next.ServeHTTP(w, r)
 				return
 			}
-			key := userID.String() + ":" + r.Header.Get("Idempotency-Key")
+			key := userID.String() + ":" + r.Method + ":" + r.URL.Path + ":" + r.Header.Get("Idempotency-Key")
 
 			if cached, hit, err := c.Get(r.Context(), key); err != nil {
 				slog.WarnContext(r.Context(), "idempotency cache get failed", "error", err)

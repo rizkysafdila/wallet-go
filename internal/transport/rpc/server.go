@@ -5,6 +5,7 @@ package rpc
 import (
 	"context"
 	"errors"
+	"log/slog"
 
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -41,7 +42,7 @@ func (s *Server) GetBalance(ctx context.Context, req *walletv1.GetBalanceRequest
 	}
 	acct, err := s.accounts.GetByID(ctx, id)
 	if err != nil {
-		return nil, toStatus(err)
+		return nil, toStatus(ctx, err)
 	}
 	return &walletv1.GetBalanceResponse{Balance: acct.Balance, Currency: acct.Currency}, nil
 }
@@ -66,13 +67,15 @@ func (s *Server) Transfer(ctx context.Context, req *walletv1.TransferRequest) (*
 		Amount:         req.GetAmount(),
 	})
 	if err != nil {
-		return nil, toStatus(err)
+		return nil, toStatus(ctx, err)
 	}
 	return &walletv1.TransferResponse{TransactionId: txn.ID.String(), Status: txn.Status}, nil
 }
 
-// toStatus maps domain errors to canonical gRPC codes.
-func toStatus(err error) error {
+// toStatus maps domain errors to canonical gRPC codes. Unrecognized errors
+// are logged here (the gRPC edge has no equivalent of the REST problem.go
+// logging) before being reported to the client as an opaque internal error.
+func toStatus(ctx context.Context, err error) error {
 	switch {
 	case errors.Is(err, domain.ErrNotFound):
 		return status.Error(codes.NotFound, err.Error())
@@ -83,6 +86,7 @@ func toStatus(err error) error {
 	case errors.Is(err, domain.ErrInvalidAmount), errors.Is(err, domain.ErrSameAccount):
 		return status.Error(codes.InvalidArgument, err.Error())
 	default:
+		slog.ErrorContext(ctx, "rpc request failed", "error", err)
 		return status.Error(codes.Internal, "internal error")
 	}
 }
