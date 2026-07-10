@@ -34,18 +34,26 @@ CREATE TABLE ledger_entries (
 );
 
 CREATE INDEX idx_ledger_entries_account ON ledger_entries (account_id, created_at);
+CREATE INDEX idx_ledger_entries_tx ON ledger_entries (transaction_id);
 CREATE INDEX idx_tx_from ON transactions (from_account_id, created_at DESC, id DESC);
 CREATE INDEX idx_tx_to ON transactions (to_account_id, created_at DESC, id DESC);
 
--- Double-entry invariant: entries of a transaction sum to zero.
+-- Double-entry invariant: entries of a transaction sum to zero and exactly 2 entries per transaction.
 -- Deferred so both rows insert before the check fires at COMMIT.
 CREATE FUNCTION assert_transaction_balanced() RETURNS trigger AS $$
-DECLARE total BIGINT;
+DECLARE
+    entry_count integer;
+    entry_sum   bigint;
 BEGIN
-    SELECT COALESCE(SUM(amount), 0) INTO total
+    SELECT COUNT(*), COALESCE(SUM(amount), 0)
+    INTO entry_count, entry_sum
     FROM ledger_entries WHERE transaction_id = NEW.transaction_id;
-    IF total <> 0 THEN
-        RAISE EXCEPTION 'unbalanced transaction %: sum=%', NEW.transaction_id, total;
+
+    IF entry_count <> 2 THEN
+        RAISE EXCEPTION 'transaction % has % ledger entries, want exactly 2', NEW.transaction_id, entry_count;
+    END IF;
+    IF entry_sum <> 0 THEN
+        RAISE EXCEPTION 'transaction % ledger entries sum to %, want 0', NEW.transaction_id, entry_sum;
     END IF;
     RETURN NULL;
 END;
