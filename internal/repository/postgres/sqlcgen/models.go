@@ -5,8 +5,9 @@
 package sqlcgen
 
 import (
+	"time"
+
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type Account struct {
@@ -14,7 +15,7 @@ type Account struct {
 	UserID    *uuid.UUID
 	Currency  string
 	Balance   int64
-	CreatedAt pgtype.Timestamptz
+	CreatedAt time.Time
 }
 
 type LedgerEntry struct {
@@ -22,7 +23,7 @@ type LedgerEntry struct {
 	TransactionID uuid.UUID
 	AccountID     uuid.UUID
 	Amount        int64
-	CreatedAt     pgtype.Timestamptz
+	CreatedAt     time.Time
 }
 
 type Transaction struct {
@@ -33,12 +34,12 @@ type Transaction struct {
 	FromAccountID  uuid.UUID
 	ToAccountID    uuid.UUID
 	Amount         int64
-	CreatedAt      pgtype.Timestamptz
+	CreatedAt      time.Time
 }
 
 type User struct {
 	ID           uuid.UUID
 	Email        string
 	PasswordHash string
-	CreatedAt    pgtype.Timestamptz
+	CreatedAt    time.Time
 }

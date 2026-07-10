@@ -7,9 +7,9 @@ package sqlcgen
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const createAccount = `-- name: CreateAccount :one
@@ -198,7 +198,7 @@ LIMIT $4
 
 type ListTransactionsAfterCursorParams struct {
 	FromAccountID uuid.UUID
-	CreatedAt     pgtype.Timestamptz
+	CreatedAt     time.Time
 	ID            uuid.UUID
 	Limit         int32
 }
