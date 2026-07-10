@@ -37,7 +37,13 @@ if tokens >= 1 then
 end
 
 redis.call('HSET', key, 'tokens', tokens, 'ts', now)
-redis.call('PEXPIRE', key, 60000)
+-- TTL must outlive a full refill cycle, or an idle bucket expires early and
+-- the next request resets tokens to burst before the window has elapsed.
+local ttl = 60000
+if rate > 0 then
+  ttl = math.max(ttl, math.ceil(burst / rate * 2000))
+end
+redis.call('PEXPIRE', key, ttl)
 return allowed
 `)
 
