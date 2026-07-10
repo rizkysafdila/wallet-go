@@ -27,7 +27,8 @@ type LedgerRepo interface {
 	// Execute runs one atomic double-entry movement. Idempotent: replay
 	// with identical params returns the original Transaction; same key
 	// with different params returns ErrIdempotencyConflict. Insufficient
-	// funds (non-system From) returns ErrInsufficientBalance.
+	// funds (non-system From) returns ErrInsufficientBalance. Either
+	// account not existing returns ErrNotFound (wrapped).
 	Execute(ctx context.Context, p TransferParams) (Transaction, error)
 	// GetByIdempotencyKey returns ErrNotFound on miss.
 	GetByIdempotencyKey(ctx context.Context, key string) (Transaction, error)

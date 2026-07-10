@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -104,7 +103,7 @@ func (s *WalletService) moneyOpAccount(ctx context.Context, userID uuid.UUID, am
 		return domain.Account{}, domain.ErrInvalidAmount
 	}
 	if idempotencyKey == "" {
-		return domain.Account{}, fmt.Errorf("idempotency key is required")
+		return domain.Account{}, domain.ErrMissingIdempotencyKey
 	}
 	return s.accounts.GetByUserID(ctx, userID)
 }

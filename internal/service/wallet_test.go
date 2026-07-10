@@ -79,7 +79,7 @@ func TestMoneyOps_RejectBadInputBeforeRepo(t *testing.T) {
 	_, err = svc.Deposit(ctx, userID, -5, "k")
 	assert.ErrorIs(t, err, domain.ErrInvalidAmount)
 	_, err = svc.Deposit(ctx, userID, 5, "")
-	assert.Error(t, err, "empty idempotency key must be rejected")
+	assert.ErrorIs(t, err, domain.ErrMissingIdempotencyKey)
 
 	assert.Empty(t, ledger.ExecuteCalls())
 }
