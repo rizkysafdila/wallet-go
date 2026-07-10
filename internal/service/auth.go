@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/mail"
 	"time"
@@ -16,6 +17,23 @@ import (
 )
 
 const minPasswordLen = 8
+
+// placeholderHash is a real argon2id hash of a fixed, arbitrary password,
+// computed once at package load. Login compares against it on the
+// "email not found" path so that an unknown-email attempt costs the same
+// as a known-email/wrong-password attempt, preventing account enumeration
+// via response timing. Computed via init rather than hardcoded as a const
+// literal, so it can't drift out of sync with the argon2id library's hash
+// encoding format.
+var placeholderHash string
+
+func init() {
+	h, err := argon2id.CreateHash("placeholder-password-for-timing", argon2id.DefaultParams)
+	if err != nil {
+		panic("service: failed to compute placeholder argon2id hash: " + err.Error())
+	}
+	placeholderHash = h
+}
 
 type AuthService struct {
 	users  domain.UserRepo
@@ -49,9 +67,16 @@ func (s *AuthService) Register(ctx context.Context, email, password string) (dom
 func (s *AuthService) Login(ctx context.Context, email, password string) (string, error) {
 	u, err := s.users.GetUserByEmail(ctx, email)
 	if err != nil {
-		// Mask not-found as invalid credentials: never reveal which
-		// emails have accounts.
-		return "", domain.ErrInvalidCredentials
+		if errors.Is(err, domain.ErrNotFound) {
+			// Mask not-found as invalid credentials: never reveal which
+			// emails have accounts. Burn the same argon2id compare cost a
+			// real login would pay, so the not-found path isn't faster
+			// than the wrong-password path (which would otherwise let an
+			// attacker enumerate emails via timing).
+			_, _ = argon2id.ComparePasswordAndHash(password, placeholderHash)
+			return "", domain.ErrInvalidCredentials
+		}
+		return "", fmt.Errorf("get user: %w", err)
 	}
 	ok, err := argon2id.ComparePasswordAndHash(password, u.PasswordHash)
 	if err != nil {
