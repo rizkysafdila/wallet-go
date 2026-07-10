@@ -53,6 +53,17 @@ func (r *statusRecorder) WriteHeader(code int) {
 	r.ResponseWriter.WriteHeader(code)
 }
 
+// Write mirrors net/http's implicit 200: a handler that writes a body
+// without ever calling WriteHeader responds 200 OK, so record that. A
+// recorder initialized with status 0 (Metrics) then only stays 0 when
+// the handler produced no response at all — i.e. it panicked first.
+func (r *statusRecorder) Write(b []byte) (int, error) {
+	if r.status == 0 {
+		r.status = http.StatusOK
+	}
+	return r.ResponseWriter.Write(b)
+}
+
 func Logger(l *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

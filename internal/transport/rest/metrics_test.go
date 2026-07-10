@@ -69,3 +69,30 @@ func TestMetrics_RecordsPanickingRequests(t *testing.T) {
 		strings.Contains(body, `route="/boom"`) && strings.Contains(body, `status="500"`),
 		"panicking request must be recorded with numeric status 500, got:\n%s", body)
 }
+
+func TestMetrics_BareWriteRecordsAs200(t *testing.T) {
+	// Handlers that write a body without ever calling WriteHeader get
+	// net/http's implicit 200 (promhttp's success path does exactly this).
+	// The recorder must observe them as 200, not fall through to the
+	// panic-sentinel 500.
+	reg := prometheus.NewRegistry()
+
+	r := chi.NewRouter()
+	r.Use(Metrics(reg))
+	r.Get("/bare", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("ok")) // no WriteHeader call
+	})
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/bare", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+
+	scrape := httptest.NewRecorder()
+	promhttp.HandlerFor(reg, promhttp.HandlerOpts{}).ServeHTTP(scrape, httptest.NewRequest("GET", "/metrics", nil))
+	body := scrape.Body.String()
+	assert.True(t,
+		strings.Contains(body, `route="/bare"`) && strings.Contains(body, `status="200"`),
+		"bare-Write request must be recorded as 200, got:\n%s", body)
+	assert.False(t, strings.Contains(body, `status="500"`),
+		"bare-Write request must not be recorded as 500, got:\n%s", body)
+}
